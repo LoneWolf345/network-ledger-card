@@ -5,7 +5,7 @@
  * https://github.com/LoneWolf345/network-ledger-card
  */
 
-const NLC_VERSION = "2026.9.2";
+const NLC_VERSION = "2026.9.3";
 
 const INK = "#3a2d1f", PAPER = "#f3e7d3", TAN = "#a3876a", BROWN = "#7a6248",
   TERRA = "#c65f38", GREEN = "#4d7a52", AMBERC = "#b58a2e", DOT = "#cfb894";
@@ -132,7 +132,9 @@ class NetworkLedgerCard extends HTMLElement {
         if (!/eero/i.test(model)) continue;
         nodes.push({ clients: e.entity_id, status: statusId, name: d?.name_by_user || d?.name || e.entity_id, model });
       }
-      nodes.sort((a, b) => (this._hass.states[b.clients]?.state || 0) - (this._hass.states[a.clients]?.state || 0));
+      // gateway leads the column; the rest by client count
+      const gw = (n) => (/gateway/i.test(n.model) ? 1 : 0);
+      nodes.sort((a, b) => gw(b) - gw(a) || (this._hass.states[b.clients]?.state || 0) - (this._hass.states[a.clients]?.state || 0));
       this._nodes = nodes;
       this._sig = "";
       if (this._hass) this.hass = this._hass;
@@ -246,7 +248,8 @@ class NetworkLedgerCard extends HTMLElement {
       const st = this._st(n.status);
       const cl = this._num(n.clients);
       const good = st?.state === "green";
-      meshRows += row(`<span style="color:${INK}">${nodeGlyph(n.model)}</span>${esc(n.name)}`, `<span style="color:${good ? GREEN : TERRA}">●</span> ${r0(cl)}`, n.status);
+      const modelTag = String(n.model || "").replace(/^eero\s+/i, "").trim();
+      meshRows += row(`<span style="color:${INK}">${nodeGlyph(n.model)}</span>${esc(n.name)}${modelTag ? `<span class="model">${esc(modelTag)}</span>` : ""}`, `<span style="color:${good ? GREEN : TERRA}">●</span> ${r0(cl)}`, n.status);
     }
     if (routerUp != null) meshRows += row("Router up", fmtDur(routerUp / 86400), c.router_uptime_entity);
 
@@ -271,6 +274,7 @@ class NetworkLedgerCard extends HTMLElement {
   .row { display: flex; justify-content: space-between; align-items: center; padding: calc(6*var(--px)) 0; border-bottom: 1px dotted ${DOT}; cursor: pointer; }
   .row:last-child { border-bottom: none; }
   .k { font-size: max(9px, calc(12*var(--px))); color: ${BROWN}; display: flex; align-items: center; }
+  .k .model { margin-left: calc(5*var(--px)); font-size: max(8px, calc(9.5*var(--px))); color: ${TAN}; letter-spacing: .03em; white-space: nowrap; }
   .v { font-family: Fraunces, Georgia, serif; font-size: max(10px, calc(13.5*var(--px))); font-weight: 600; }
   .dep { cursor: pointer; }
   @container (max-width: 380px) { .cols { grid-template-columns: 1fr !important; } .coldiv { display: none; } }

@@ -12,7 +12,7 @@ An editorial, almanac-style internet & network health panel for Home Assistant �
 - **Speeds on the ink band** — the eero network's own modem-side speed test (↓/↑ Mbps). If the WAN is down the band turns terracotta and says so.
 - **LTE backup chip** — appears **only when your eero network has backup internet**; shows STANDBY or CARRYING THE HOUSE.
 - **The Register** — data drawn today / month to date, total devices, round-trip latency rows, and optional per-person eero profile rows (✓ active / ✖ paused).
-- **The Mesh** — eero nodes **auto-discovered** from the entity/device registries, each drawn with **eero's official device mark** for its model (PoE Gateway, Outdoor 7, PoE 6/7 ceiling units; other models get a hand-drawn ink pebble), a green/terracotta status dot and the client count; two nodes that share a room name (HA suffixes the second `_2`) both appear.
+- **The Mesh** — eero nodes **auto-discovered** from the entity/device registries, each drawn with **eero's official device mark** for its model (PoE Gateway, Outdoor 7, PoE 6/7 ceiling units; other models get a hand-drawn ink pebble), the model printed in agate after the name (Garage PoE 6, Backyard Outdoor 7), a green/terracotta status dot and the client count; the gateway is pinned to the top, the rest sort by clients; two nodes that share a room name (HA suffixes the second `_2`) both appear.
 - **Distant Dependencies** — cloud services you rely on (Nabu Casa, Teslemetry, Anthropic…), deliberately separated: "not the wire's fault."
 - **Tap anything** for its more-info/history dialog. Fully responsive (container queries; columns stack under 380px).
 
