@@ -5,7 +5,7 @@
  * https://github.com/LoneWolf345/network-ledger-card
  */
 
-const NLC_VERSION = "2026.9.1";
+const NLC_VERSION = "2026.9.2";
 
 const INK = "#3a2d1f", PAPER = "#f3e7d3", TAN = "#a3876a", BROWN = "#7a6248",
   TERRA = "#c65f38", GREEN = "#4d7a52", AMBERC = "#b58a2e", DOT = "#cfb894";
@@ -124,8 +124,8 @@ class NetworkLedgerCard extends HTMLElement {
       ]);
       const nodes = [];
       for (const e of er) {
-        if (e.platform !== "eero" || !/_connected_clients(_d+)?$/.test(e.entity_id) || /guest/.test(e.entity_id)) continue;
-        const statusId = e.entity_id.replace(/_connected_clients(_d+)?$/, "_status$1"); // HA suffixes a 2nd same-named node with _2
+        if (e.platform !== "eero" || !/_connected_clients(_\d+)?$/.test(e.entity_id) || /guest/.test(e.entity_id)) continue;
+        const statusId = e.entity_id.replace(/_connected_clients(_\d+)?$/, "_status$1"); // HA suffixes a 2nd same-named node with _2
         if (!er.some((x) => x.entity_id === statusId)) continue;
         const d = dr.find((x) => x.id === e.device_id);
         const model = d?.model || "";
