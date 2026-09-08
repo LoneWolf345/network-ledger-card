@@ -5,7 +5,7 @@
  * https://github.com/LoneWolf345/network-ledger-card
  */
 
-const NLC_VERSION = "2026.8.8";
+const NLC_VERSION = "2026.9.1";
 
 const INK = "#3a2d1f", PAPER = "#f3e7d3", TAN = "#a3876a", BROWN = "#7a6248",
   TERRA = "#c65f38", GREEN = "#4d7a52", AMBERC = "#b58a2e", DOT = "#cfb894";
@@ -13,20 +13,36 @@ const INK = "#3a2d1f", PAPER = "#f3e7d3", TAN = "#a3876a", BROWN = "#7a6248",
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const r0 = (v) => (v == null || isNaN(v) ? "—" : Math.round(v));
 
-/* eero model glyphs, ink style, 22x16 viewBox, stroke currentColor */
+/* Mesh glyphs. eero's official device iconography (Partner Center SVGs), re-inked for
+ * newsprint: stroke currentColor, hairline held at ~1.2px whatever the scale. PoE Gateway,
+ * Outdoor 7 and the PoE 6/7 ceiling units carry their official marks; anything else gets
+ * the house ink pebble. */
+const VE = 'vector-effect="non-scaling-stroke"';
+const EERO_MARKS = {
+  gateway: { w: 24, h: 8, vb: "0 0 28.51 9.25", body:
+    `<rect ${VE} x="10.13" y="-9.13" width="8.25" height="27.51" rx="1.64" ry="1.64" transform="translate(18.88 -9.63) rotate(90)"/>` +
+    `<path ${VE} d="m9.7,2.51s-.33.63-.33,2.21.33,2.21.33,2.21"/>` +
+    `<g fill="currentColor" stroke-width=".9">` +
+    [[12.52, 5.63], [14.93, 5.63], [17.34, 5.63], [12.52, 2.83], [14.93, 2.83], [17.34, 2.83]]
+      .map(([x, y]) => `<rect ${VE} x="${x}" y="${y}" width=".79" height=".79"/>`).join("") + `</g>` },
+  outdoor: { w: 12, h: 14, vb: "0 0 19 23.73", body:
+    `<path ${VE} d="M18.5,18.11V3.94c0-1.92-1.25-2.61-2.44-2.98-1.15-.36-6.18-.45-6.55-.46h-.02c-.37,0-5.4.1-6.55.46C1.75,1.33.5,2.02.5,3.94v14.17s-.13,4.54,2.12,4.03c.03-.01.07-.02.11-.03,1.46-.49,3.75-.88,6.7-.89h.14c2.99.01,5.3.41,6.76.91.01,0,.03,0,.05.02,2.25.51,2.12-4.03,2.12-4.03h0Z"/>` +
+    `<path ${VE} d="M9.52,21.21h-.08c-2.95.01-5.24.4-6.7.89h0s.33,1.14,1.73,1.13h10.14c1.31,0,1.68-.98,1.72-1.11-1.45-.5-3.77-.9-6.76-.91h-.06.01Z"/>` },
+  poe: { w: 14, h: 14, vb: "0 0 32 32", body:
+    `<line ${VE} x1="15.97" y1="5.34" x2="15.97" y2="4.66"/>` +
+    `<rect ${VE} x="2.63" y="3.03" width="26.67" height="26.67" rx="8.78" ry="8.78"/>` },
+};
 function nodeGlyph(model) {
   const m = String(model || "").toLowerCase();
-  let g;
-  if (/outdoor/.test(m)) {
-    g = '<path d="M6 3 h10 a2 2 0 0 1 2 2 v5 a2 2 0 0 1 -2 2 h-10 a2 2 0 0 1 -2 -2 v-5 a2 2 0 0 1 2 -2 Z"/><path d="M11 12 v3 M8 15 h6"/><circle cx="11" cy="7.5" r="1.6"/>';
-  } else if (/gateway/.test(m)) {
-    g = '<rect x="2" y="5" width="18" height="7" rx="1.5"/><circle cx="6" cy="8.5" r="1"/><path d="M10 8.5 h7 M2 15 h18" stroke-dasharray="2 2"/>';
-  } else if (/poe/.test(m)) {
-    g = '<circle cx="11" cy="9" r="4.5"/><circle cx="11" cy="9" r="1.4"/><path d="M4 4 a10 10 0 0 1 14 0 M6.5 6.5 a6.5 6.5 0 0 1 9 0"/>';
+  const mark = /gateway/.test(m) ? EERO_MARKS.gateway : /outdoor/.test(m) ? EERO_MARKS.outdoor : /poe/.test(m) ? EERO_MARKS.poe : null;
+  let svg;
+  if (mark) {
+    svg = `<svg width="${mark.w}" height="${mark.h}" viewBox="${mark.vb}" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">${mark.body}</svg>`;
   } else {
-    g = '<rect x="5" y="4" width="12" height="9" rx="4"/><circle cx="11" cy="8.5" r="1.4"/>';
+    const g = '<rect x="5" y="4" width="12" height="9" rx="4"/><circle cx="11" cy="8.5" r="1.4"/>';
+    svg = `<svg width="17" height="13" viewBox="0 0 22 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${g}</svg>`;
   }
-  return `<svg width="17" height="13" viewBox="0 0 22 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:6px">${g}</svg>`;
+  return `<span style="display:inline-block;width:24px;text-align:center;vertical-align:-2px;margin-right:6px;line-height:0">${svg}</span>`;
 }
 
 function fmtBytes(b) {
@@ -108,8 +124,8 @@ class NetworkLedgerCard extends HTMLElement {
       ]);
       const nodes = [];
       for (const e of er) {
-        if (e.platform !== "eero" || !/_connected_clients$/.test(e.entity_id) || /guest/.test(e.entity_id)) continue;
-        const statusId = e.entity_id.replace(/_connected_clients$/, "_status");
+        if (e.platform !== "eero" || !/_connected_clients(_d+)?$/.test(e.entity_id) || /guest/.test(e.entity_id)) continue;
+        const statusId = e.entity_id.replace(/_connected_clients(_d+)?$/, "_status$1"); // HA suffixes a 2nd same-named node with _2
         if (!er.some((x) => x.entity_id === statusId)) continue;
         const d = dr.find((x) => x.id === e.device_id);
         const model = d?.model || "";
