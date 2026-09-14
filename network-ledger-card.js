@@ -5,13 +5,15 @@
  * https://github.com/LoneWolf345/network-ledger-card
  */
 
-const NLC_VERSION = "2026.9.3";
+const NLC_VERSION = "2026.9.4";
 
 const INK = "#3a2d1f", PAPER = "#f3e7d3", TAN = "#a3876a", BROWN = "#7a6248",
-  TERRA = "#c65f38", GREEN = "#4d7a52", AMBERC = "#b58a2e", DOT = "#cfb894";
+  TERRA = "#c65f38", GREEN = "#2f7f6f", AMBERC = "#b58a2e", DOT = "#cfb894";
 
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const bad = (s) => s == null || s === "" || s === "unknown" || s === "unavailable";
 const r0 = (v) => (v == null || isNaN(v) ? "—" : Math.round(v));
+const dateline = () => new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }).toUpperCase();
 
 /* Mesh glyphs. eero's official device iconography (Partner Center SVGs), re-inked for
  * newsprint: stroke currentColor, hairline held at ~1.2px whatever the scale. PoE Gateway,
@@ -111,9 +113,18 @@ class NetworkLedgerCard extends HTMLElement {
     for (const l of [...c.latency, ...c.dependencies]) watch.push(`sensor.${l.monitor}_response_time`, `sensor.${l.monitor}_status`);
     for (const p of c.profiles) watch.push(p.entity);
     if (this._nodes) for (const n of this._nodes) watch.push(n.clients, n.status);
-    const sig = watch.map((id) => { const s = hass.states[id]; return s ? s.state : "?"; }).join("|") + "|" + (this._hist ? this._hist.key : "");
+    // the dateline rides in the signature so the minute tick only repaints when the date turns over
+    const sig = watch.map((id) => { const s = hass.states[id]; return s ? s.state : "?"; }).join("|") + "|" + (this._hist ? this._hist.key : "") + "|" + dateline();
     if (sig !== this._sig) { this._sig = sig; this._render(); }
   }
+
+  // Minute tick: re-run the hass setter so the dateline turns over at midnight and the
+  // 30-minute history refetch fires on a quiet night when no watched state changes.
+  connectedCallback() {
+    clearInterval(this._tick);
+    this._tick = setInterval(() => { if (this._hass && this._config) this.hass = this._hass; }, 60000);
+  }
+  disconnectedCallback() { clearInterval(this._tick); this._tick = null; }
 
   async _discoverNodes() {
     this._nodesBusy = true;
@@ -175,32 +186,38 @@ class NetworkLedgerCard extends HTMLElement {
     finally { this._histAt = Date.now(); this._histBusy = false; this._sig = ""; if (this._hass) this.hass = this._hass; }
   }
 
-  _st(id) { return this._hass.states[id]; }
+  _raw(id) { return this._hass.states[id]; }
+  // unavailable/unknown is a third state — "unfiled" — never an outage, so _st hides it from every reader
+  _st(id) { const s = this._hass.states[id]; return s && !bad(s.state) ? s : null; }
   _num(id) { const s = this._st(id); const v = parseFloat(s?.state); return isNaN(v) ? null : v; }
 
   _render() {
     const hass = this._hass, c = this._config;
-    const net = this._st(`sensor.${c.prefix}_status`);
-    if (!net) { this.shadowRoot.innerHTML = `<div style="padding:16px;background:${PAPER};color:${INK};border-radius:12px;font-family:sans-serif">Entity not found: sensor.${esc(c.prefix)}_status — check the card's prefix option.</div>`; return; }
+    const netRaw = this._raw(`sensor.${c.prefix}_status`);
+    if (!netRaw) { this.shadowRoot.innerHTML = `<div style="padding:16px;background:${PAPER};color:${INK};border-radius:12px;font-family:sans-serif">Entity not found: sensor.${esc(c.prefix)}_status — check the card's prefix option.</div>`; return; }
     // Mesh rows (registry) and the uptime figures (history) arrive after first paint; hold
     // the last full height until then so a page scrolled during load doesn't jump.
     const loaded = this._nodes !== null && (!c.wan_monitor || this._hist !== null);
     const reserve = loaded ? 0 : this._reserve();
     this.style.minHeight = reserve ? reserve + "px" : "";
     this._pin();
-    const connected = net.state === "connected";
+    // three states on the band: connected, a real outage (disconnected…), or UNREPORTED when the
+    // eero sensor is unavailable/unknown (HA restart, integration reload, cloud hiccup)
+    const net = bad(netRaw.state) ? null : netRaw;
+    const unreported = !net;
+    const connected = !!net && net.state === "connected";
     const down = this._num(`sensor.${c.prefix}_download_speed`);
     const up = this._num(`sensor.${c.prefix}_upload_speed`);
-    const usageDay = this._st(`sensor.${c.prefix}_data_usage_day`);
-    const usageMon = this._st(`sensor.${c.prefix}_data_usage_month`);
+    const usageDay = this._raw(`sensor.${c.prefix}_data_usage_day`);
+    const usageMon = this._raw(`sensor.${c.prefix}_data_usage_month`);
     const routerUp = this._num(c.router_uptime_entity);
-    const backupSw = this._st(`switch.${c.prefix}_backup_internet_enabled`);
+    const backupSw = this._raw(`switch.${c.prefix}_backup_internet_enabled`); // the switch existing = the network has LTE backup
     const backupActive = this._st(c.backup_active_entity);
     const nodes = this._nodes || [];
     let totalClients = 0;
     for (const n of nodes) totalClients += this._num(n.clients) || 0;
     const h = this._hist || {};
-    const date = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }).toUpperCase();
+    const date = dateline();
 
     /* lead figures */
     const uptimeStr = h.uptimePct != null ? (h.uptimePct >= 99.995 ? "100" : h.uptimePct.toFixed(2)) : "—";
@@ -213,51 +230,56 @@ class NetworkLedgerCard extends HTMLElement {
     if (backupSw) {
       const active = backupActive && backupActive.state === "on";
       lteChip = `<span style="width:1px;height:24px;background:rgba(243,231,211,.3)"></span>
-        <span class="chip" data-ent="${esc(backupActive ? c.backup_active_entity : `switch.${c.prefix}_backup_internet_enabled`)}" style="font-size:calc(11*var(--px));font-weight:700;letter-spacing:1px;color:${active ? "#e88b6a" : "#d9a441"}">LTE · ${active ? "CARRYING THE HOUSE" : "STANDBY"}</span>`;
+        <span class="chip" data-ent="${esc(backupActive ? c.backup_active_entity : `switch.${c.prefix}_backup_internet_enabled`)}" style="font-size:max(9px,calc(11*var(--px)));font-weight:700;letter-spacing:1px;color:${active ? "#e88b6a" : "#d9a441"}">LTE · ${active ? "CARRYING THE HOUSE" : "STANDBY"}</span>`;
     }
 
-    /* register rows */
-    const lat = c.latency.map((l) => {
+    /* register rows — a Kuma status sensor that is unavailable/unknown files nothing ("unfiled");
+     * only a real non-up state (down, pending, paused…) reads as an outage */
+    const kuma = (l) => {
       const v = this._num(`sensor.${l.monitor}_response_time`);
-      const okS = this._st(`sensor.${l.monitor}_status`);
-      const bad = okS && okS.state !== "up";
-      return { label: l.label, v, bad, ent: `sensor.${l.monitor}_response_time` };
-    });
+      const raw = this._raw(`sensor.${l.monitor}_status`);
+      const unf = raw ? bad(raw.state) : v == null;
+      const down = !unf && !!raw && raw.state !== "up";
+      return { label: l.label, v, unf, down, ent: `sensor.${l.monitor}_response_time` };
+    };
+    const lat = c.latency.map(kuma);
     const profs = c.profiles.map((p) => {
       const s = this._st(p.entity);
       return { name: p.name, known: !!s, paused: s?.state === "on", ent: p.entity };
     });
-    const deps = c.dependencies.map((d) => {
-      const v = this._num(`sensor.${d.monitor}_response_time`);
-      const okS = this._st(`sensor.${d.monitor}_status`);
-      const bad = okS && okS.state !== "up";
-      return { label: d.label, v, bad, ent: `sensor.${d.monitor}_response_time` };
-    });
+    const deps = c.dependencies.map(kuma);
+    const UNFILED = "— unfiled", unfStyle = `color:${TAN}`;
 
     const row = (k, v, ent, vStyle) => `<div class="row"${ent ? ` data-ent="${esc(ent)}"` : ""}><span class="k">${k}</span><span class="v"${vStyle ? ` style="${vStyle}"` : ""}>${v}</span></div>`;
 
     let regRows = "";
-    if (usageDay) regRows += row("Drawn today", fmtBytes(usageDay.state), usageDay.entity_id);
-    if (usageMon) regRows += row("Month to date", fmtBytes(usageMon.state), usageMon.entity_id);
+    if (usageDay) regRows += row("Drawn today", bad(usageDay.state) ? UNFILED : fmtBytes(usageDay.state), usageDay.entity_id, bad(usageDay.state) ? unfStyle : "");
+    if (usageMon) regRows += row("Month to date", bad(usageMon.state) ? UNFILED : fmtBytes(usageMon.state), usageMon.entity_id, bad(usageMon.state) ? unfStyle : "");
     regRows += row("Devices", String(totalClients), nodes[0]?.clients);
-    for (const l of lat.slice(0, 2)) regRows += row(esc(l.label), l.bad ? "✖ down" : `${r0(l.v)} ms`, l.ent, l.bad ? `color:${TERRA}` : "");
-    for (const p of profs) regRows += row(esc(p.name), p.known ? (p.paused ? "✖ paused" : "✓ active") : "—", p.ent, p.paused ? `color:${TERRA}` : `color:${GREEN}`);
+    for (const l of lat.slice(0, 2)) regRows += row(esc(l.label), l.unf ? UNFILED : l.down ? "✖ down" : `${r0(l.v)} ms`, l.ent, l.unf ? unfStyle : l.down ? `color:${TERRA}` : "");
+    for (const p of profs) regRows += row(esc(p.name), p.known ? (p.paused ? "✖ paused" : "✓ active") : UNFILED, p.ent, !p.known ? unfStyle : p.paused ? `color:${TERRA}` : `color:${GREEN}`);
 
     let meshRows = "";
     for (const n of nodes) {
       const st = this._st(n.status);
       const cl = this._num(n.clients);
-      const good = st?.state === "green";
+      const dot = !st ? TAN : st.state === "green" ? GREEN : TERRA; // unknown/unavailable reads tan, not as a fault
       const modelTag = String(n.model || "").replace(/^eero\s+/i, "").trim();
-      meshRows += row(`<span style="color:${INK}">${nodeGlyph(n.model)}</span>${esc(n.name)}${modelTag ? `<span class="model">${esc(modelTag)}</span>` : ""}`, `<span style="color:${good ? GREEN : TERRA}">●</span> ${r0(cl)}`, n.status);
+      meshRows += row(`<span style="color:${INK}">${nodeGlyph(n.model)}</span>${esc(n.name)}${modelTag ? `<span class="model">${esc(modelTag)}</span>` : ""}`, `<span style="color:${dot}">●</span> ${r0(cl)}`, n.status);
     }
     if (routerUp != null) meshRows += row("Router up", fmtDur(routerUp / 86400), c.router_uptime_entity);
 
-    const depStrip = deps.map((d) => `<span class="dep" data-ent="${esc(d.ent)}" style="font-size:calc(11*var(--px));color:${BROWN}"><span style="color:${d.bad ? TERRA : GREEN}">${d.bad ? "✖" : "✓"}</span> ${esc(d.label)} <b class="serif" style="font-size:calc(12*var(--px));color:${d.bad ? TERRA : INK}">${d.bad ? "down" : r0(d.v) + " ms"}</b></span>`).join("");
+    const depStrip = deps.map((d) => {
+      const mark = d.unf ? "—" : d.down ? "✖" : "✓";
+      const markCol = d.unf ? TAN : d.down ? TERRA : GREEN;
+      const val = d.unf ? "unfiled" : d.down ? "down" : r0(d.v) + " ms";
+      const valCol = d.unf ? TAN : d.down ? TERRA : INK;
+      return `<span class="dep" data-ent="${esc(d.ent)}" style="font-size:max(9px,calc(11*var(--px)));color:${BROWN}"><span style="color:${markCol}">${mark}</span> ${esc(d.label)} <b class="serif" style="font-size:max(9px,calc(12*var(--px)));color:${valCol}">${val}</b></span>`;
+    }).join("");
 
     const brand = c.isp_logo
       ? `<img src="${esc(c.isp_logo)}" style="height:calc(30*var(--px));max-width:calc(110*var(--px));object-fit:contain">`
-      : `<span class="serif" style="font-size:calc(22*var(--px));font-weight:900;letter-spacing:2px">${esc(c.isp_name).toUpperCase()}</span>`;
+      : `<span class="serif" style="font-size:max(9px,calc(22*var(--px)));font-weight:900;letter-spacing:2px">${esc(String(c.isp_name).toUpperCase())}</span>`;
 
     this.shadowRoot.innerHTML = `
 <style>
@@ -283,7 +305,7 @@ class NetworkLedgerCard extends HTMLElement {
   <div style="display:flex;align-items:center;justify-content:space-between">
     <span data-ent="sensor.${esc(c.prefix)}_status" style="cursor:pointer">${brand}</span>
     <div style="text-align:center">
-      <div class="serif" style="font-size:calc(24*var(--px));font-weight:700">${esc(c.title)}</div>
+      <div class="serif" style="font-size:max(9px,calc(24*var(--px)));font-weight:700">${esc(c.title)}</div>
       <div style="font-size:max(7px,calc(9*var(--px)));font-weight:700;letter-spacing:calc(3*var(--px));color:${TAN};margin-top:calc(2*var(--px))">${date}</div>
     </div>
     ${c.mesh_logo ? `<img src="${esc(c.mesh_logo)}" style="height:calc(22*var(--px));max-width:calc(80*var(--px));object-fit:contain;opacity:.85">` : `<span style="width:calc(80*var(--px))"></span>`}
@@ -291,21 +313,21 @@ class NetworkLedgerCard extends HTMLElement {
   <div style="width:100%;height:2px;background:${INK};margin-top:calc(10*var(--px))"></div>
   <div style="display:flex;justify-content:space-around;align-items:center;margin-top:calc(14*var(--px))">
     <div style="text-align:center;cursor:pointer" data-ent="sensor.${esc(c.wan_monitor)}_status">
-      <div class="serif" style="font-size:calc(56*var(--px));font-weight:900;line-height:1">${uptimeStr}<span style="font-size:calc(24*var(--px))">%</span></div>
+      <div class="serif" style="font-size:max(9px,calc(56*var(--px)));font-weight:900;line-height:1">${uptimeStr}<span style="font-size:max(9px,calc(24*var(--px)))">%</span></div>
       <div style="font-size:max(7px,calc(9.5*var(--px)));font-weight:700;letter-spacing:calc(1.5*var(--px));color:${BROWN};margin-top:calc(4*var(--px))">UPTIME ${windowStr} · ${esc(lostStr).toUpperCase()}</div>
     </div>
     <div style="width:1px;height:calc(62*var(--px));background:${DOT}"></div>
     <div style="text-align:center;cursor:pointer" data-ent="sensor.${esc(c.wan_monitor)}_status">
-      <div class="serif" style="font-size:calc(56*var(--px));font-weight:900;line-height:1">${streakStr}</div>
+      <div class="serif" style="font-size:max(9px,calc(56*var(--px)));font-weight:900;line-height:1">${streakStr}</div>
       <div style="font-size:max(7px,calc(9.5*var(--px)));font-weight:700;letter-spacing:calc(1.5*var(--px));color:${BROWN};margin-top:calc(4*var(--px))">DAYS SINCE LAST INCIDENT</div>
     </div>
   </div>
-  <div style="background:${connected ? INK : TERRA};color:${PAPER};border-radius:calc(10*var(--px));display:flex;justify-content:space-around;align-items:center;padding:calc(9*var(--px)) 0;margin-top:calc(14*var(--px))">
-    ${connected ? `
-    <span class="serif" data-ent="sensor.${esc(c.prefix)}_download_speed" style="cursor:pointer;font-size:calc(22*var(--px));font-weight:900">↓ ${down != null ? down.toLocaleString(undefined, {maximumFractionDigits: 0}) : "—"} <span style="font-size:calc(11*var(--px));font-weight:600;opacity:.7">Mbps</span></span>
+  <div style="background:${connected || unreported ? INK : TERRA};color:${PAPER};border-radius:calc(10*var(--px));display:flex;justify-content:space-around;align-items:center;padding:calc(9*var(--px)) 0;margin-top:calc(14*var(--px))">
+    ${unreported ? `<span class="serif" style="font-size:max(9px,calc(18*var(--px)));font-weight:900;letter-spacing:2px">THE WIRE, UNREPORTED</span>` : connected ? `
+    <span class="serif" data-ent="sensor.${esc(c.prefix)}_download_speed" style="cursor:pointer;font-size:max(9px,calc(22*var(--px)));font-weight:900">↓ ${down != null ? down.toLocaleString(undefined, {maximumFractionDigits: 0}) : "—"} <span style="font-size:max(9px,calc(11*var(--px)));font-weight:600;opacity:.7">Mbps</span></span>
     <span style="width:1px;height:calc(24*var(--px));background:rgba(243,231,211,.3)"></span>
-    <span class="serif" data-ent="sensor.${esc(c.prefix)}_upload_speed" style="cursor:pointer;font-size:calc(22*var(--px));font-weight:900">↑ ${up != null ? up.toLocaleString(undefined, {maximumFractionDigits: 0}) : "—"} <span style="font-size:calc(11*var(--px));font-weight:600;opacity:.7">Mbps</span></span>
-    ${lteChip}` : `<span class="serif" style="font-size:calc(18*var(--px));font-weight:900;letter-spacing:2px">✖ THE WIRE IS DOWN${backupActive?.state === "on" ? " — LTE CARRYING THE HOUSE" : ""}</span>`}
+    <span class="serif" data-ent="sensor.${esc(c.prefix)}_upload_speed" style="cursor:pointer;font-size:max(9px,calc(22*var(--px)));font-weight:900">↑ ${up != null ? up.toLocaleString(undefined, {maximumFractionDigits: 0}) : "—"} <span style="font-size:max(9px,calc(11*var(--px)));font-weight:600;opacity:.7">Mbps</span></span>
+    ${lteChip}` : `<span class="serif" style="font-size:max(9px,calc(18*var(--px)));font-weight:900;letter-spacing:2px">✖ THE WIRE IS DOWN${backupActive?.state === "on" ? " — LTE CARRYING THE HOUSE" : ""}</span>`}
   </div>
   <div class="cols" style="display:grid;grid-template-columns:1fr 1px 1fr;gap:0 calc(18*var(--px));margin-top:calc(14*var(--px))">
     <div>
@@ -351,10 +373,11 @@ class NetworkLedgerCard extends HTMLElement {
   getCardSize() { return 7; }
 }
 
-if (!document.getElementById("nlc-font")) {
+// One Google Fonts link shared by every Homestead Times card (same id, same weight set), injected once.
+if (!document.getElementById("homestead-times-font")) {
   const l = document.createElement("link");
-  l.id = "nlc-font"; l.rel = "stylesheet";
-  l.href = "https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,900&family=Archivo:wght@500;600;700&display=swap";
+  l.id = "homestead-times-font"; l.rel = "stylesheet";
+  l.href = "https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;0,9..144,700;0,9..144,900;1,9..144,400&family=Archivo:wght@400;500;600;700&display=swap";
   document.head.appendChild(l);
 }
 

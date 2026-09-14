@@ -9,7 +9,8 @@ An editorial, almanac-style internet & network health panel for Home Assistant �
 ## What it shows
 
 - **Uptime & incident streak** — twin lead figures computed **live from Home Assistant's recorded history** of an Uptime Kuma WAN monitor. Honest by design: the fine print shows the actual minutes lost and the real measurement window; no fabricated nines.
-- **Speeds on the ink band** — the eero network's own modem-side speed test (↓/↑ Mbps). If the WAN is down the band turns terracotta and says so.
+- **Speeds on the ink band** — the eero network's own modem-side speed test (↓/↑ Mbps). If the WAN is down the band turns terracotta and says so. If the eero status sensor is merely `unavailable`/`unknown` (HA restart, integration reload, cloud hiccup) the band stays ink and reads **THE WIRE, UNREPORTED** — never a false outage.
+- **Unfiled, not down** — the same rule holds everywhere: a latency, dependency or profile sensor that is `unavailable`/`unknown` prints a tan "— unfiled" instead of "✖ down" or "✓ active", and a mesh node with no status reading gets a tan dot. Only real states (`disconnected`, `down`, `pending`, `paused`…) read as faults.
 - **LTE backup chip** — appears **only when your eero network has backup internet**; shows STANDBY or CARRYING THE HOUSE.
 - **The Register** — data drawn today / month to date, total devices, round-trip latency rows, and optional per-person eero profile rows (✓ active / ✖ paused).
 - **The Mesh** — eero nodes **auto-discovered** from the entity/device registries, each drawn with **eero's official device mark** for its model (PoE Gateway, Outdoor 7, PoE 6/7 ceiling units; other models get a hand-drawn ink pebble), the model printed in agate after the name (Garage PoE 6, Backyard Outdoor 7), a green/terracotta status dot and the client count; the gateway is pinned to the top, the rest sort by clients; two nodes that share a room name (HA suffixes the second `_2`) both appear.
@@ -71,4 +72,8 @@ Pairs with the [Almanac Weather Card](https://github.com/LoneWolf345/almanac-wea
 
 ## Versioning
 
-Home Assistant CalVer: `YYYY.M.PATCH`. Current: **2026.8.5**.
+Home Assistant CalVer: `YYYY.M.PATCH`. The running version is the `NLC_VERSION` constant at the top of the card and is printed to the browser console when the resource loads.
+
+## Development
+
+`node smoke.mjs` runs a dependency-free harness against a stubbed DOM: it checks the uptime and streak maths from fixture history, the three-state band (connected / down / unreported), unfiled rows, escaping of hostile entity names and re-render dedupe.
