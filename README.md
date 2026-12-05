@@ -37,6 +37,7 @@ wan_monitor: cox_first_hop      # Kuma monitor slug used for uptime history
 latency:
   - { label: "Cox's door", monitor: cox_first_hop }
   - { label: "Wider internet", monitor: google_dns }
+  - { label: "Backyard eero", entity: sensor.backyard_eero_rtt_avg, status_entity: binary_sensor.backyard_eero_reachable }  # any ms sensor, e.g. the core ping integration
 dependencies:
   - { label: "Nabu Casa", monitor: nabu_casa_remote }
   - { label: "Teslemetry", monitor: teslemetry_api }
@@ -52,7 +53,7 @@ profiles:
 | `title` | `The Network Ledger` | Masthead title |
 | `isp_name` / `isp_logo` | `ISP` / — | Text or image mark for your provider |
 | `wan_monitor` | — | Kuma monitor slug; drives uptime, streak, and the down banner |
-| `latency` | `[]` | `{label, monitor}` rows for the Register |
+| `latency` | `[]` | Register rows, up to three. `{label, monitor}` reads a Kuma pair; `{label, entity, status_entity?}` reads any millisecond sensor plus an optional up/on/connected status entity (e.g. the core **Ping** integration pointed at a wireless mesh node, which isolates the Wi-Fi backhaul from the ISP) |
 | `dependencies` | `[]` | `{label, monitor}` chips for the dependency strip |
 | `profiles` | `[]` | `{name, entity}` eero profile pause switches; `name` is shown exactly as written |
 | `history_days` | `30` | History window requested (bounded by your recorder retention) |

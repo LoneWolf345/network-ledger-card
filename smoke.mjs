@@ -44,6 +44,7 @@ const base = () => ({
   "sensor.nabu_casa_remote_status": S("up"), "sensor.nabu_casa_remote_response_time": S(84),
   "sensor.anthropic_api_status": S("up"), "sensor.anthropic_api_response_time": S(212),
   "switch.james_devices_paused": S("off"), "switch.henrys_devices_paused": S("on"),
+  "sensor.backyard_eero_rtt_avg": S(3.274), "binary_sensor.backyard_eero_reachable": S("on"),
 });
 const cfg = (extra) => ({
   prefix: P, isp_name: "Cox", wan_monitor: "cox_first_hop",
@@ -159,5 +160,16 @@ check("font loader: one canonical link id + weight set", links.length === 1 && l
   check("mesh: unavailable node status = tan dot, not terracotta", /Office<span class="model">6<\/span>[\s\S]*?color:#a3876a">●<\/span> 7</.test(h) && !/color:#c65f38">●/.test(h));
   check("mesh: guest + non-eero skipped, devices summed", !h.includes("guest") && !h.includes("Other") && h.includes("Devices</span><span class=\"v\">19<"));
   entReg = []; devReg = []; }
+
+/* ---- entity-based latency rows (core ping integration), third row printed ---- */
+{ const c = cfg({ latency: [{ label: "Cox's door", monitor: "cox_first_hop" }, { label: "Wider internet", monitor: "google_dns" }, { label: "Backyard eero", entity: "sensor.backyard_eero_rtt_avg", status_entity: "binary_sensor.backyard_eero_reachable" }] });
+  let el = await make(base(), c); let h = el.shadowRoot.innerHTML;
+  check("entity latency row: third row printed in ms", /Backyard eero<\/span><span class="v">3 ms</.test(h));
+  let st = base(); st["binary_sensor.backyard_eero_reachable"] = S("off"); el = await make(st, c); h = el.shadowRoot.innerHTML;
+  check("entity latency row: binary_sensor off reads ✖ down", /Backyard eero<\/span><span class="v" style="color:#c65f38">✖ down</.test(h));
+  st = base(); st["binary_sensor.backyard_eero_reachable"] = S("unavailable"); el = await make(st, c); h = el.shadowRoot.innerHTML;
+  check("entity latency row: unavailable status reads — unfiled", /Backyard eero<\/span><span class="v" style="color:#a3876a">— unfiled</.test(h));
+  st = base(); delete st["binary_sensor.backyard_eero_reachable"]; el = await make(st, { ...c, latency: [{ label: "Backyard eero", entity: "sensor.backyard_eero_rtt_avg" }] }); h = el.shadowRoot.innerHTML;
+  check("entity latency row: no status_entity, value alone prints", /Backyard eero<\/span><span class="v">3 ms</.test(h)); }
 
 console.log(fails ? `\n${fails} FAILED` : `\nall passed`); process.exit(fails ? 1 : 0);

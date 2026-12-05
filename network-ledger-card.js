@@ -5,7 +5,7 @@
  * https://github.com/LoneWolf345/network-ledger-card
  */
 
-const NLC_VERSION = "2026.9.4";
+const NLC_VERSION = "2026.12.1";
 
 const INK = "#3a2d1f", PAPER = "#f3e7d3", TAN = "#a3876a", BROWN = "#7a6248",
   TERRA = "#c65f38", GREEN = "#2f7f6f", AMBERC = "#b58a2e", DOT = "#cfb894";
@@ -110,7 +110,10 @@ class NetworkLedgerCard extends HTMLElement {
       `sensor.${c.prefix}_data_usage_day`, `sensor.${c.prefix}_data_usage_month`,
       c.backup_active_entity, `switch.${c.prefix}_backup_internet_enabled`, c.router_uptime_entity,
     ];
-    for (const l of [...c.latency, ...c.dependencies]) watch.push(`sensor.${l.monitor}_response_time`, `sensor.${l.monitor}_status`);
+    for (const l of [...c.latency, ...c.dependencies]) {
+      if (l.entity) watch.push(l.entity, l.status_entity || "");
+      else watch.push(`sensor.${l.monitor}_response_time`, `sensor.${l.monitor}_status`);
+    }
     for (const p of c.profiles) watch.push(p.entity);
     if (this._nodes) for (const n of this._nodes) watch.push(n.clients, n.status);
     // the dateline rides in the signature so the minute tick only repaints when the date turns over
@@ -236,13 +239,17 @@ class NetworkLedgerCard extends HTMLElement {
     /* register rows — a Kuma status sensor that is unavailable/unknown files nothing ("unfiled");
      * only a real non-up state (down, pending, paused…) reads as an outage */
     const kuma = (l) => {
-      const v = this._num(`sensor.${l.monitor}_response_time`);
-      const raw = this._raw(`sensor.${l.monitor}_status`);
+      // {label, monitor} = Kuma pair; {label, entity, status_entity?} = any ms sensor (e.g. the core
+      // ping integration's round-trip average + its connectivity binary_sensor). Up reads: up/on/connected.
+      const valEnt = l.entity || `sensor.${l.monitor}_response_time`;
+      const stEnt = l.entity ? l.status_entity : `sensor.${l.monitor}_status`;
+      const v = this._num(valEnt);
+      const raw = stEnt ? this._raw(stEnt) : null;
       const unf = raw ? bad(raw.state) : v == null;
-      const down = !unf && !!raw && raw.state !== "up";
-      return { label: l.label, v, unf, down, ent: `sensor.${l.monitor}_response_time` };
+      const down = !unf && !!raw && !["up", "on", "connected"].includes(raw.state);
+      return { label: l.label, v, unf, down, ent: valEnt };
     };
-    const lat = c.latency.map(kuma);
+    const lat = c.latency.map(kuma); // first three rows are printed
     const profs = c.profiles.map((p) => {
       const s = this._st(p.entity);
       return { name: p.name, known: !!s, paused: s?.state === "on", ent: p.entity };
@@ -256,7 +263,7 @@ class NetworkLedgerCard extends HTMLElement {
     if (usageDay) regRows += row("Drawn today", bad(usageDay.state) ? UNFILED : fmtBytes(usageDay.state), usageDay.entity_id, bad(usageDay.state) ? unfStyle : "");
     if (usageMon) regRows += row("Month to date", bad(usageMon.state) ? UNFILED : fmtBytes(usageMon.state), usageMon.entity_id, bad(usageMon.state) ? unfStyle : "");
     regRows += row("Devices", String(totalClients), nodes[0]?.clients);
-    for (const l of lat.slice(0, 2)) regRows += row(esc(l.label), l.unf ? UNFILED : l.down ? "✖ down" : `${r0(l.v)} ms`, l.ent, l.unf ? unfStyle : l.down ? `color:${TERRA}` : "");
+    for (const l of lat.slice(0, 3)) regRows += row(esc(l.label), l.unf ? UNFILED : l.down ? "✖ down" : `${r0(l.v)} ms`, l.ent, l.unf ? unfStyle : l.down ? `color:${TERRA}` : "");
     for (const p of profs) regRows += row(esc(p.name), p.known ? (p.paused ? "✖ paused" : "✓ active") : UNFILED, p.ent, !p.known ? unfStyle : p.paused ? `color:${TERRA}` : `color:${GREEN}`);
 
     let meshRows = "";
